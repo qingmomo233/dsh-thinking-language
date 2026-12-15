@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.2
+
+适配 **DSH 0.3.0**（0.3.0-rc.1 / 0.3.0-rc.2 实测通过），同时保持对 0.2.2 系列兼容。
+
+### 修复
+
+- **修复在 DSH 0.3.0 上被判定为不兼容、整包跳过的问题。**
+  `engines.dsh` / `dsh.compatibility.dsh` 原为 `>=0.2.2-rc.1 <0.3.0-0`，
+  上界把整个 0.3.0 系列排除在外，启动日志报
+  `is incompatible with dsh 0.3.0-rc.2`。现放宽为 `>=0.2.2-rc.1 <0.4.0-0`。
+
+### 说明
+
+- 这是**版本声明过时**，不是代码不兼容：插件只依赖
+  `settings.configure` / `systemPrompt.section` / `systemPrompt.context`，
+  这三个接口在 0.3.0-rc.2 中均存在（`settings.register` 已移除，
+  代码本就用 `typeof` 特性检测自动回退到 `configure` 分支）。
+- `dsh.compatibility.dshReleases` 补记 `0.3.0-rc.1`、`0.3.0-rc.2` 为 `compatible`。
+
 ## 2.0.1
 
 下拉选择框改为 **DeepSeek Harness 原生控件**，并完成浅色 / 深色主题适配。

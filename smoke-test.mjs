@@ -838,7 +838,7 @@ check("client half declares its runtime packages", Array.isArray(manifest.dsh.cl
 // `engines.dsh` is the ONE field the boot compatibility gate reads: when it is
 // present the peer requirements are ignored, and a range that excludes the
 // running build makes the whole profile bundle be skipped.
-check("package declares the DSH engine range", manifest.engines?.dsh === ">=0.2.2-rc.1 <0.3.0-0", String(manifest.engines?.dsh));
+check("package declares the DSH engine range", manifest.engines?.dsh === ">=0.2.2-rc.1 <0.4.0-0", String(manifest.engines?.dsh));
 check("package no longer peers on the removed primitives package", manifest.peerDependencies["@deepseek-ai/dsh-client-ui-primitives"] === undefined && manifest.peerDependenciesMeta === undefined);
 
 // The Plugin Manager reads the locale catalog and the icon WITHOUT activating
