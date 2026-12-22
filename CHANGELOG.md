@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.2
+
+适配 **DSH 0.3.0-rc.4** 桌面端与网页端。
+
+### 变更
+
+- **发布版本要求更新到 `^0.3.0-rc.4`。** `engines.dsh` 与
+  `dsh.compatibility.dsh` 同步更新，`dshReleases` 标记 `0.3.0-rc.4` 为 compatible。
+  旧的 0.2.x 版本会按 Harness 的兼容性检查被跳过。
+- **客户端 primitives 改用公开的 `/client` 子路径。** 0.3.x 的浏览器模块表会把
+  `@deepseek-ai/dsh-client-ui-primitives/client` 归一化到对应客户端包；包根是仅供
+  Host 使用的入口，不能从浏览器 require。选择器仍复用 shell 的 `Menu` 与
+  `IconChevronDownOutlineRegular`。
+- 核对后设置命名空间、`settings.section` 页面注册、`configForms` 写路径与
+  `systemPrompt` section/reminder 契约均未变化，无需其他宿主侧改动。
+
+### 测试
+
+- 更新 `smoke-test.mjs` / `cordis-check.mjs` 的 primitives stub 与清单断言到 0.3.0
+  契约；两套测试均通过。
+
 ## 2.0.1
 
 下拉选择框改为 **DeepSeek Harness 原生控件**，并完成浅色 / 深色主题适配。

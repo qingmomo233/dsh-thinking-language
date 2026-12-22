@@ -63,7 +63,7 @@ dsh plugin --profile web add github:qingmomo233/dsh-thinking-language
 > 包名残留旧名（v1.1 起由 `dsh-plugin-thinking-language` 改为 `dsh-thinking-language`）
 > 会被整包跳过，先 `dsh plugin --profile web remove dsh-plugin-thinking-language` 再装；
 > `engines.dsh` 与当前运行的 DSH 版本不匹配同样会被跳过，日志会写
-> `is incompatible with dsh …`。2.0.0 起要求 `>=0.2.2-rc.1 <0.3.0-0`。
+> `is incompatible with dsh …`。2.0.2 起要求 `^0.3.0-rc.4`（当前验证版本 0.3.0-rc.4）。
 
 ### 关于设置暴露补丁（仅极旧版本需要）
 
@@ -87,8 +87,9 @@ node scripts/patch-apiproxy.mjs --write  # 确认需要后再写入（会先备�
 
 ## 兼容性
 
-2.0.0 起面向 **DSH 0.2.2-rc.1** 及同系列版本，通过 `package.json` 的
-`engines.dsh`（`>=0.2.2-rc.1 <0.3.0-0`）声明；客户端资源按 0.2.x 规范提供，
+2.0.2 起面向 **DSH 0.3.0-rc.4** 及同系列版本（桌面端与网页端共用同一 Web 客户端），
+通过 `package.json` 的 `engines.dsh`（`^0.3.0-rc.4`）声明；客户端资源按 0.3.x 模块表
+规范提供，选择器从 `@deepseek-ai/dsh-client-ui-primitives/client` 引入，
 插件图标通过 `exports["./icon"]` 暴露，插件管理器的标题/说明来自 `exports` 出来的
 `locale/{en,zh}.json`，因此**未启用**该插件时也能正确显示。
 
