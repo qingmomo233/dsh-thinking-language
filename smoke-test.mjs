@@ -461,6 +461,23 @@ await import("./lib/client.js");
 const clientExports = registrationsSeen.length === 0 ? undefined : registrationsSeen[0].factory(requireStub);
 delete globalThis.window;
 check("client bundle registers itself with the module loader", clientExports !== undefined && registrationsSeen[0].id === "dsh-thinking-language");
+{
+	// DSH 0.2.2-rc.2+ / 0.3.x: styles are handed to the shell as module metadata
+	// (`meta().stylesheets`), so the renderer installs and removes them with the
+	// module lifecycle instead of the factory mutating the DOM.
+	const meta = registrationsSeen[0]?.meta;
+	const stylesheets = typeof meta === "function" ? meta().stylesheets : undefined;
+	const pageStyles = stylesheets?.["lib/client.css"];
+	const stylesheetText = typeof pageStyles?.text === "function" ? pageStyles.text({ asset: (id) => id }) : undefined;
+	check(
+		"client bundle declares its stylesheet through module metadata",
+		typeof stylesheetText === "string" && stylesheetText.includes(".dshtl_selector") && stylesheetText.includes("var(--dsw-alias-label-primary)")
+	);
+	check(
+		"client factory no longer mutates the document",
+		!clientSource.includes("document.createElement") && !clientSource.includes("appendChild") && !clientSource.includes("document.head")
+	);
+}
 check("client bundle exports apply and inject", typeof clientExports?.apply === "function" && Array.isArray(clientExports?.inject));
 check("client bundle hard-requires only slots", JSON.stringify(clientExports?.inject) === JSON.stringify(["slots"]), JSON.stringify(clientExports?.inject));
 check("client bundle survives a missing optional module", clientExports !== undefined);
@@ -804,7 +821,7 @@ check("settings page CSS class names are unchanged", missingClasses.length === 0
 // chevron icon — which is what the built-in Language row requires too.
 const primitiveRequires = [...clientSource.matchAll(/require\("@deepseek-ai\/dsh-client-[^"]*"\)/g)].map((match) => match[0]);
 check(
-	"client bundle borrows the shell dropdown primitives",
+	"client bundle borrows the shell dropdown primitives (client subpath)",
 	primitiveRequires.length === 1 && primitiveRequires[0] === 'require("@deepseek-ai/dsh-client-ui-primitives/client")',
 	primitiveRequires.join(",")
 );
@@ -833,13 +850,21 @@ const patchSource = readFileSync(join(hostDir, manifest.dsh.bundle.patch), "utf8
 check("bundle patch inserts this package", patchSource.includes(`name: ${manifest.name}`));
 check("package does not require react any more", manifest.peerDependencies.react === undefined);
 check("client half declares its runtime packages", Array.isArray(manifest.dsh.client.inject) && manifest.dsh.client.inject.length > 0);
+check(
+	"client half waits for the shell primitives before requiring them",
+	Array.isArray(manifest.dsh.client.inject) && manifest.dsh.client.inject.includes("@deepseek-ai/dsh-client-ui-primitives")
+);
 
-// --- 8b. DSH 0.3.0 host contract ------------------------------------------
+// --- 8b. DSH 0.4.0 host contract ------------------------------------------
 // `engines.dsh` is the ONE field the boot compatibility gate reads: when it is
 // present the peer requirements are ignored, and a range that excludes the
 // running build makes the whole profile bundle be skipped.
-check("package declares the DSH engine range", manifest.engines?.dsh === "^0.3.0-rc.4", String(manifest.engines?.dsh));
-check("package marks the verified DSH release compatible", manifest.dsh?.compatibility?.dshReleases?.["0.3.0-rc.4"] === "compatible");
+check("package declares the DSH engine range", manifest.engines?.dsh === "^0.4.0-rc.1", String(manifest.engines?.dsh));
+check(
+	"package compatibility metadata matches the engine range",
+	manifest.dsh?.compatibility?.dsh === manifest.engines?.dsh && manifest.dsh?.compatibility?.dshReleases?.["0.4.0-rc.1"] === "compatible",
+	JSON.stringify(manifest.dsh?.compatibility)
+);
 check("package no longer peers on the removed primitives package", manifest.peerDependencies["@deepseek-ai/dsh-client-ui-primitives"] === undefined && manifest.peerDependenciesMeta === undefined);
 
 // The Plugin Manager reads the locale catalog and the icon WITHOUT activating

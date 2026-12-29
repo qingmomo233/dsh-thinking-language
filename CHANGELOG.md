@@ -1,25 +1,57 @@
 # Changelog
 
-## 2.0.2
+## 2.2.0
 
-适配 **DSH 0.3.0-rc.4** 桌面端与网页端。
+适配 **DSH 0.4.0-rc.1**（桌面端与网页版），更新安装与使用文档。
 
 ### 变更
 
-- **发布版本要求更新到 `^0.3.0-rc.4`。** `engines.dsh` 与
-  `dsh.compatibility.dsh` 同步更新，`dshReleases` 标记 `0.3.0-rc.4` 为 compatible。
-  旧的 0.2.x 版本会按 Harness 的兼容性检查被跳过。
-- **客户端 primitives 改用公开的 `/client` 子路径。** 0.3.x 的浏览器模块表会把
-  `@deepseek-ai/dsh-client-ui-primitives/client` 归一化到对应客户端包；包根是仅供
-  Host 使用的入口，不能从浏览器 require。选择器仍复用 shell 的 `Menu` 与
-  `IconChevronDownOutlineRegular`。
-- 核对后设置命名空间、`settings.section` 页面注册、`configForms` 写路径与
-  `systemPrompt` section/reminder 契约均未变化，无需其他宿主侧改动。
+- **版本与兼容性声明更新。** `package.json` 的 `version` 升至 `2.2.0`，
+  `engines.dsh` 与 `dsh.compatibility.dsh` 均改为 `^0.4.0-rc.1`，
+  `dsh.compatibility.dshReleases` 记录 `0.4.0-rc.1: compatible`。
+- **官方「添加插件」安装说明。** README 新增通过插件管理器安装的方式
+  （侧栏「插件」→「添加插件」→ 输入 `github:qingmomo233/dsh-thinking-language`），
+  桌面端与网页版均适用；命令行安装方式保留。
+- **精简 README。** 中文与英文 README 只保留插件介绍、安装方式、使用说明与兼容性，
+  移除旧版设置补丁、实现结构与降级细节。
+- 插件运行时 API 无需修改：`settings`、`systemPrompt`、`configForms`、`slots`、
+  `locale` 与 `@deepseek-ai/dsh-client-ui-primitives/client` 在 0.4.0-rc.1 中保持兼容。
 
 ### 测试
 
-- 更新 `smoke-test.mjs` / `cordis-check.mjs` 的 primitives stub 与清单断言到 0.3.0
-  契约；两套测试均通过。
+- `smoke-test.mjs` 的引擎与兼容性断言同步为 `^0.4.0-rc.1`；
+  `node smoke-test.mjs`、`node cordis-check.mjs` 均通过。
+
+## 2.1.0
+
+适配 **DSH 0.3.0-rc.4**（桌面端与网页版共用同一 bundle），并同步客户端模块资源规范。
+
+### 变更
+
+- **版本与兼容性声明更新。** `package.json` 的 `version` 升至 `2.1.0`，
+  `engines.dsh` 与 `dsh.compatibility.dsh` 均改为 `^0.3.0-rc.4`，
+  `dsh.compatibility.dshReleases` 记录 `0.3.0-rc.4: compatible`。
+  旧版 DSH 会因 `is incompatible with dsh …` 被跳过。
+- **客户端样式改由模块元数据声明。** `lib/client.js` 不再在 factory 里创建
+  `<style data-plugin-css>` 并插入 `document.head`，而是通过
+  `window.__ModuleLoader__.load({ id, meta, factory })` 的
+  `meta().stylesheets["lib/client.css"]` 提供 CSS；Harness 0.3.x 的
+  `DocumentStyles` 会随模块激活/卸载安装和清理样式（含模块隔离作用域）。
+  factory 现在只负责注册逻辑与组件，不触碰 DOM。
+- **原生控件子路径导入。** 由
+  `@deepseek-ai/dsh-client-ui-primitives` 改为官方子路径
+  `@deepseek-ai/dsh-client-ui-primitives/client`。
+- 其余行为保持不变：宿主侧 `thinking-language` 命名空间、
+  `app:thinking-language` 小节（order 85）与 reminder（order 1000）、
+  「跟随系统」解析顺序、图标与 locale 元数据均无回归。
+
+### 测试
+
+- `smoke-test.mjs` 新增断言：模块 `meta().stylesheets` 提供 `.dshtl_selector`
+  与 `--dsw-alias-label-primary` 样式；factory 源码不再包含
+  `document.createElement` / `appendChild` / `document.head`；引擎范围精确为
+  `^0.3.0-rc.4`；`cordis-check.mjs` 的 client stub 同步 `/client` 子路径。
+  两套测试（`node smoke-test.mjs`、`node cordis-check.mjs`）均通过。
 
 ## 2.0.1
 
