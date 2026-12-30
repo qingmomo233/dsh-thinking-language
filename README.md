@@ -48,7 +48,7 @@ dsh plugin --profile web add github:qingmomo233/dsh-thinking-language
    - 选择「跟随系统（自动）」时，语言按以下顺序确定：设置里明确选过的界面语言 →
      操作系统语言（`Intl` 以及 `LC_ALL` / `LC_MESSAGES` / `LANG` / `LANGUAGE`
      环境变量）→ 英文。
-3. 开启**新会话**后生效；指令在每次组装提示词时求值。
+3. 下一次**模型调用**即生效，已有会话无需重开；每次模型调用前都会追加一条语言提醒。
 
 语言标签按「精确 id → 地区变体 → 语言代码」匹配：`zh`、`zh-Hans`、`zh-CN`
 映射为简体中文，`zh-Hant`、`zh-TW`、`zh-HK` 映射为繁体中文；扩展子标签
@@ -58,4 +58,17 @@ dsh plugin --profile web add github:qingmomo233/dsh-thinking-language
 
 ## 兼容性
 
-适配 **DSH 0.4.0-rc.1**（桌面端与网页版），通过 `engines.dsh` 声明 `^0.4.0-rc.1`。
+适配 **DSH 0.2.2-rc.2 至 0.4.x**（桌面端与网页版），通过 `engines.dsh` 声明
+`>=0.2.2-rc.2 <0.5.0-0`。已在 **0.4.0-rc.2** 上运行完整测试；0.2.2-rc.2、
+0.3.0-rc.4、0.4.0-rc.1 的宿主与客户端 API 已做兼容核对。
+
+DSH 0.2.2 与 0.2.3 的浏览器设置接口仍使用旧的命名空间白名单，需要运行插件
+自带的补丁后才能持久化设置（0.2.6 起自动暴露，无需补丁）：
+
+```bash
+node <插件安装目录>/scripts/patch-apiproxy.mjs --write
+```
+
+脚本默认只做检测；加 `--write` 才会写入并保留 `.bak` 备份。它会自动查找 Linux
+的 `~/.dsh` 与 Windows 桌面端的 DSH 目录，也可用 `DSH_HOME` 指定主目录。
+修改后重启 DSH。

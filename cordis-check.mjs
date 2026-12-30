@@ -1,7 +1,7 @@
 // Cordis-integration check for dsh-thinking-language.
 //
 // `smoke-test.mjs` runs the plugin against a hand-written fake context; this
-// one runs it against the REAL cordis container with only the three services
+// one runs it against the REAL cordis container with only the services
 // the plugin consumes replaced, so the plugin's `ctx.inject` nesting, its
 // effect disposal, and its service access style are exercised as the harness
 // itself would exercise them.
@@ -103,17 +103,32 @@ const registrations = [...settings.registrations.keys()];
 check("namespace registered through the real container", registrations.includes(THINKING_NAMESPACE), registrations.join(","));
 check("settings schema is the plugin's Config", settings.registrations.get(THINKING_NAMESPACE) === Config);
 check("prompt section registered", systemPrompt.sections.has("app:thinking-language"));
-check("prompt context registered", systemPrompt.contexts.has("app:thinking-language-reminder"));
+check("pre-step reminder registered and prompt context not registered", !systemPrompt.contexts.has("app:thinking-language-reminder"));
 
 // Real cordis evaluates the prompt thunks per call, so a settings write must be
 // visible to the very next call with no reload.
 const sectionText = () => systemPrompt.sections.get("app:thinking-language").text();
-const contextText = () => systemPrompt.contexts.get("app:thinking-language-reminder").text();
+const userMessage = { id: "u-test", role: "user", content: [], source: { kind: "user" } };
+const enterDecision = (messages = [userMessage]) => ({ kind: "enter", messages });
+const preStep = (decision, signal = { aborted: false }) => ctx.waterfall("agent/pre-step", { signal }, async () => decision);
 document[THINKING_NAMESPACE] = { language: "ru" };
 check("section text follows the stored value", sectionText().includes("Русский"));
-check("context text follows the stored value", contextText().includes("Русский"));
+{
+	const result = await preStep(enterDecision());
+	check(
+		"pre-step appends a Russian reminder",
+		result.messages.length === 2 &&
+			result.messages[1].source.kind === "thinking-language" &&
+			result.messages[1].source.sections[0].text.includes("Русский")
+	);
+}
 await settings.update(THINKING_NAMESPACE, { language: "ja" });
 check("section text follows a service write", sectionText().includes("日本語") && !sectionText().includes("Русский"));
+{
+	const result = await preStep(enterDecision());
+	const reminder = result.messages[1]?.source?.sections?.[0]?.text ?? "";
+	check("pre-step reminder follows a service write", reminder.includes("日本語") && !reminder.includes("Русский"));
+}
 check("plugin reads back a service write", currentLanguage(settings) === "ja");
 
 // Disposal must remove every registration (cordis scopes them to the fiber).
@@ -127,6 +142,11 @@ check(
 	systemPrompt.sections.size === 0 && systemPrompt.contexts.size === 0,
 	JSON.stringify(beforeDispose)
 );
+{
+	const decision = enterDecision();
+	const result = await preStep(decision);
+	check("disposing the fiber removes the pre-step listener", result === decision);
+}
 
 // A container without the optional services must still boot the settings half
 // and must not throw.

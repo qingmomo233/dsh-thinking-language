@@ -2,8 +2,8 @@
 // dsh web instance (port 3399):
 //   1. set thinking-language = ru, create a session, send a prompt
 //   2. read session.history: the request/header system prompt must contain the
-//      Russian instruction + per-message reminder, and the assistant reasoning
-//      must contain Cyrillic characters (the model actually thought in Russian)
+//      Russian instruction, a `thinking-language` user-role reminder must be
+//      recorded, and the assistant reasoning must contain Cyrillic characters
 //   3. switch to en mid-session, send another prompt: the NEW request/header
 //      (reason "change") must carry the English instruction and the new
 //      reasoning must not be Cyrillic — no restart
@@ -77,10 +77,15 @@ const systemRu = headerRu?.data?.header?.system ?? "";
 check("request/header recorded", headerRu !== undefined);
 check("system prompt names Русский", systemRu.includes("Русский"), "Cyrillic name in instruction");
 check("system prompt names Russian", systemRu.includes("Russian"));
-// The per-message reminder is a prompt CONTEXT: agent-loop appends it as a
-// user message after the user's message (RuntimeContextProjection.project +
-// preStep `messages: [...claimed, context]`), never inside `system`, so it is
-// verified indirectly through the reasoning-language switch below.
+// The reminder is a pre-step user-role message with a custom snapshot source,
+// so it is stored in the session as `user/message`, not folded into `system`.
+const reminderEventsRu = events.filter((e) => e.type === "user/message" && e.data?.message?.source?.kind === "thinking-language");
+check("pre-step reminder recorded as a user message", reminderEventsRu.length > 0, `count: ${reminderEventsRu.length}`);
+check(
+  "reminder carries the Russian instruction",
+  reminderEventsRu.some((e) => JSON.stringify(e.data?.message ?? "").includes("Русский")),
+  reminderEventsRu.map((e) => JSON.stringify(e.data?.message ?? "")).join(" | ").slice(0, 180)
+);
 
 const reasoningRu = reasoningOf(events);
 check("reasoning text produced", reasoningRu.length > 0, `${reasoningRu.length} chars`);
@@ -103,6 +108,13 @@ check("second request/header recorded (prompt re-assembled)", headers.length >= 
 check("switched system prompt is English (no restart)", systemEn.includes("English") && !systemEn.includes("Русский"));
 const headerReasons = headers.map((h) => h.data?.reason ?? "?").join(",");
 check("re-assembly marked as change", headerReasons.includes("change"), headerReasons);
+const reminderEventsEn = events.filter((e) => e.type === "user/message" && e.data?.message?.source?.kind === "thinking-language");
+check("a fresh reminder is appended after switching language", reminderEventsEn.length > reminderEventsRu.length, `count: ${reminderEventsEn.length}`);
+check(
+  "the new reminder carries the English instruction",
+  reminderEventsEn.some((e) => JSON.stringify(e.data?.message ?? "").includes("English")),
+  reminderEventsEn.map((e) => JSON.stringify(e.data?.message ?? "")).join(" | ").slice(0, 180)
+);
 
 const reasoningEn = reasoningOf(events.slice(events.findIndex((e) => e.seq === headerEn.seq)));
 check("second reasoning produced", reasoningEn.length > 0, `${reasoningEn.length} chars`);

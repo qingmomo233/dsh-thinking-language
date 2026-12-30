@@ -105,7 +105,7 @@ export declare function resolveLanguagePreference(preference: string | undefined
 export declare function resolveLanguage(settings: SettingsHandle | undefined | null, services?: SettingsReader | undefined | null, systemLocale?: string | string[]): string;
 /** Compose the model instruction for one language id; `auto` and unknown ids yield "". */
 export declare function thinkingInstruction(language: string | undefined): string;
-/** Compose the per-step dynamic reminder for one language id; `auto` and unknown ids yield "". */
+/** Compose the reminder appended as a fresh user message on every model step; `auto` and unknown ids yield "". */
 export declare function thinkingReminder(language: string | undefined): string;
 
 /** Stable Cordis plugin name. */

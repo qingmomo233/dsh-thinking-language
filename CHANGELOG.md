@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.3.0
+
+修复“思考语言只在首轮生效”的问题，并补齐旧版 DSH 的客户端兼容与文档。
+
+### 修复
+
+- **每步注入思考语言提醒。** 宿主侧不再注册 `systemPrompt.context`
+  （DSH 会对不变的 runtime-context 去重），改为监听 `agent/pre-step`，在每次
+  模型调用前追加一条新的 user 角色提醒（`source.kind = "thinking-language"`、
+  `form = "snapshot"`）。切换语言后下一步立即生效，长工具链与多步推理过程中
+  也不会退回旧语言。该消息在 Chat 界面中按上下文注入行显示，不会变成用户气泡。
+- **设置页即时生效说明。** 9 种界面的提示文案从“新会话生效”改为“下一次模型
+  调用即生效”，已有会话无需重开。
+
+### 兼容性
+
+- **DSH 版本范围。** `engines.dsh` 与 `dsh.compatibility.dsh` 改为
+  `>=0.2.2-rc.2 <0.5.0-0`，`dsh.compatibility.dshReleases` 记录
+  0.2.2-rc.2、0.3.0-rc.4、0.4.0-rc.1、0.4.0-rc.2 均为 compatible；
+  0.4.0-rc.2 上运行完整测试。0.2.2/0.2.3 需运行
+  `scripts/patch-apiproxy.mjs --write` 才能让设置命名空间持久化。
+- **旧版客户端回退。** 0.3.0 之前没有
+  `@deepseek-ai/dsh-client-ui-primitives/client` 子路径，client 改为先试子路径、
+  再回退到包根入口；0.2.2 及更早的模块加载器不读取 `meta().stylesheets`，
+  设置页在检测不到 shell 样式时注入旧式 `<style data-plugin-css>`，重复渲染
+  不会重复插入。现代宿主仍然只走 `meta()`。
+- **跨平台说明。** 宿主与客户端代码不含平台特定路径；补丁脚本自动探测
+  Linux `~/.dsh` 与 Windows 桌面端目录，桌面端与网页端共用同一 bundle。
+- README 中英文同步更新版本范围、补丁步骤与即时生效说明。
+
+### 测试
+
+- 新增 pre-step 每步提醒、语言切换、拒绝/中止、每步新消息等宿主测试；
+  客户端新增旧版 primitives 入口、旧式样式回退与现代样式不重复插入测试；
+  `npm test`（smoke-test + cordis-check）全部通过。
+
 ## 2.2.0
 
 适配 **DSH 0.4.0-rc.1**（桌面端与网页版），更新安装与使用文档。

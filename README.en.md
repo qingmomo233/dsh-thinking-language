@@ -54,8 +54,8 @@ The desktop app manages its own home; use **Add plugin** in the UI there.
      UI language explicitly chosen in Settings → General → Language, then the
      operating-system locale (host `Intl` plus the `LC_ALL` / `LC_MESSAGES` /
      `LANG` / `LANGUAGE` environment variables), then English.
-3. Start a **new session** — the instruction is evaluated on every prompt
-   assembly.
+3. Applies to the **next model call** — no new session is needed; a fresh
+   language reminder is appended before every model call.
 
 Language tags match hierarchically: exact id, then region variant, then
 language code. `zh`, `zh-Hans`, `zh-CN` map to Simplified Chinese;
@@ -68,5 +68,19 @@ settings and persists across restarts.
 
 ## Compatibility
 
-Targets **DSH 0.4.0-rc.1** (desktop and web) through `engines.dsh`
-(`^0.4.0-rc.1`).
+Targets **DSH 0.2.2-rc.2 through 0.4.x** (desktop and web) through `engines.dsh`
+(`>=0.2.2-rc.2 <0.5.0-0`). The full test suite has been run on **0.4.0-rc.2**;
+the host and client APIs of 0.2.2-rc.2, 0.3.0-rc.4, and 0.4.0-rc.1 have been
+checked for compatibility.
+
+DSH 0.2.2 and 0.2.3 still use the old settings-namespace allowlist in their
+browser API, so settings persist only after running the plugin's bundled patch
+(automatic from 0.2.6 onward):
+
+```bash
+node <plugin-install-dir>/scripts/patch-apiproxy.mjs --write
+```
+
+The script is a detection-only dry run unless `--write` is passed, keeps a
+`.bak` backup, and finds both Linux `~/.dsh` and Windows desktop DSH homes; set
+`DSH_HOME` to point at a custom home. Restart DSH afterwards.

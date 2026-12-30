@@ -3,7 +3,7 @@
 // Runs against a minimal fake cordis context and the plugin's own pure core, so
 // it needs no running harness:
 //
-//   1. the host entry registers its namespace and prompt surfaces
+//   1. the host entry registers its namespace, prompt section and pre-step reminder
 //   2. the system-locale → thinking-language mapping covers the whole catalog
 //      (the pre-refactor build answered Simplified Chinese for every locale
 //      except `en`)
@@ -83,7 +83,6 @@ const settings = {
 };
 
 let sectionTextThunk = null;
-let contextTextThunk = null;
 const systemPrompt = {
 	section(section) {
 		registrations.sections.push(section.name);
@@ -91,15 +90,22 @@ const systemPrompt = {
 	},
 	context(context) {
 		registrations.contexts.push(context.name);
-		if (context.name === "app:thinking-language-reminder") contextTextThunk = context.text;
 	}
 };
 function makeCtx({ withSystemPrompt = true } = {}) {
 	const ctx = {
+		preStepListeners: [],
 		get(name) {
 			if (name === "settings") return settings;
 			if (name === "systemPrompt" && withSystemPrompt) return systemPrompt;
 			return void 0;
+		},
+		on(event, listener) {
+			if (event === "agent/pre-step") ctx.preStepListeners.push(listener);
+			return () => {
+				const index = ctx.preStepListeners.indexOf(listener);
+				if (index >= 0) ctx.preStepListeners.splice(index, 1);
+			};
 		},
 		effect(fn) {
 			const disposer = fn();
@@ -125,11 +131,13 @@ function makeCtx({ withSystemPrompt = true } = {}) {
 	return ctx;
 }
 
-apply(makeCtx());
+const hostCtx = makeCtx();
+apply(hostCtx);
 
 check("settings namespace registered", registrations.namespaces.some((entry) => String(entry.ns) === THINKING_NAMESPACE));
 check("system-prompt section registered", registrations.sections.includes("app:thinking-language"));
-check("dynamic reminder context registered", registrations.contexts.includes("app:thinking-language-reminder"));
+check("pre-step reminder registered", hostCtx.preStepListeners.length === 1);
+check("no deduplicated prompt context is registered", registrations.contexts.length === 0);
 // The 0.2.x namespace gate: `@deepseek-ai/dsh-settings` serves an entry only
 // when its schema declares a volatile field, and it edits only volatile paths —
 // an unmarked schema is a namespace the Settings UI cannot see or write.
@@ -139,8 +147,10 @@ check("schema default resolves to auto", currentLanguage(Config({})) === THINKIN
 // A harness without `systemPrompt` must still get its settings namespace. The
 // namespace is a process singleton, so a second apply does not re-register it.
 const beforePromptless = { sections: registrations.sections.length, contexts: registrations.contexts.length };
-apply(makeCtx({ withSystemPrompt: false }));
+const promptlessCtx = makeCtx({ withSystemPrompt: false });
+apply(promptlessCtx);
 check("prompt-less harness registers no prompt surface", registrations.sections.length === beforePromptless.sections && registrations.contexts.length === beforePromptless.contexts);
+check("prompt-less harness still registers the pre-step reminder", promptlessCtx.preStepListeners.length === 1);
 check("the settings namespace registers once per process", registrations.namespaces.length === 1);
 
 // --- 1b. DSH 0.2.x generation: the profile entry itself is the namespace ----
@@ -173,6 +183,9 @@ check("the settings namespace registers once per process", registrations.namespa
 			if (name === "systemPrompt") return prompt;
 			return void 0;
 		},
+		on() {
+			return () => {};
+		},
 		effect(fn) {
 			const disposer = fn();
 			return () => {
@@ -203,12 +216,18 @@ check("the settings namespace registers once per process", registrations.namespa
 
 // --- 2. system-locale resolution -------------------------------------------
 const sectionText = () => sectionTextThunk({});
-const reminderText = () => contextTextThunk({});
+const preStep = (payload, next) => hostCtx.preStepListeners[0](payload, next);
+const enterDecision = (messages = []) => ({ kind: "enter", messages });
+const runPreStep = async (decision = enterDecision(), signal = { aborted: false }) => preStep({ signal }, async () => decision);
+const reminderText = async () => {
+	const result = await runPreStep();
+	return result.messages.at(-1)?.source?.sections?.[0]?.text ?? "";
+};
 
 document[THINKING_NAMESPACE] = { language: "auto" };
 delete document.locale;
 check("auto without a locale falls back to en", sectionText().includes("English"), FALLBACK_THINKING_LANGUAGE);
-check("auto reminder follows the same fallback", reminderText().includes("English"));
+check("auto reminder follows the same fallback", (await reminderText()).includes("English"));
 
 document.locale = { preference: "zh" };
 check("locale zh -> Simplified Chinese", sectionText().includes("简体中文"));
@@ -287,6 +306,9 @@ check("an explicit id ignores the detected locale", resolveLanguagePreference("d
 			if (name === "settings") return {};
 			return undefined;
 		},
+		on() {
+			return () => {};
+		},
 		effect(fn) {
 			const disposer = fn();
 			return () => {
@@ -311,15 +333,18 @@ const ruText = sectionText();
 check("ru -> instruction names the endonym", ruText.includes("Русский"));
 check("ru -> instruction names the English name", ruText.includes("Russian"));
 check("ru -> instruction keeps the final answer language", ruText.includes("final answer"));
-const ruReminder = reminderText();
+const ruReminder = await reminderText();
 check("ru -> reminder names the endonym", ruReminder.includes("Русский"));
 check("ru -> reminder is a single line of context", ruReminder.startsWith("[Thinking language]"));
 document[THINKING_NAMESPACE] = { language: "en" };
 check("switch to en applies immediately", sectionText().includes("English") && !sectionText().includes("Русский"));
-check("switch to en applies to the reminder immediately", reminderText().includes("English") && !reminderText().includes("Русский"));
+{
+	const switchedReminder = await reminderText();
+	check("switch to en applies to the reminder immediately", switchedReminder.includes("English") && !switchedReminder.includes("Русский"));
+}
 document[THINKING_NAMESPACE] = { language: "bogus" };
 check("unknown explicit id -> empty instruction", sectionText() === "");
-check("unknown explicit id -> empty reminder", reminderText() === "");
+check("unknown explicit id -> empty reminder", (await reminderText()) === "");
 check("unknown explicit id survives resolution", resolveLanguage(settings) === "bogus");
 document[THINKING_NAMESPACE] = { language: 7 };
 check("non-string stored value -> auto treatment", sectionText().includes(FALLBACK_THINKING_LANGUAGE === "en" ? "English" : FALLBACK_THINKING_LANGUAGE));
@@ -327,6 +352,39 @@ document[THINKING_NAMESPACE] = "not-a-section";
 check("non-object section -> auto treatment", sectionText().includes("English"));
 document[THINKING_NAMESPACE] = { language: "auto" };
 delete document[THINKING_NAMESPACE];
+
+// --- 2b. pre-step reminder delivery ----------------------------------------
+{
+	const userMessage = { id: "user-1", role: "user", content: [{ type: "text", text: "hi" }], source: { kind: "user" } };
+	const decision = enterDecision([userMessage]);
+	const first = await runPreStep(decision);
+	check("pre-step appends one reminder", first.messages.length === 2 && first.messages[0] === userMessage);
+	check("the original decision is not mutated", decision.messages.length === 1 && first !== decision);
+	const reminder = first.messages[1];
+	check(
+		"reminder is a fresh user-role snapshot",
+		reminder.role === "user" &&
+			reminder.source.kind === "thinking-language" &&
+			reminder.source.form === "snapshot" &&
+			reminder.source.sections[0].name === "thinking-language"
+	);
+	check("reminder wraps the text as a system reminder", reminder.content[0].text === `<system-reminder>\n${reminder.source.sections[0].text}\n</system-reminder>`);
+	check("reminder ids are unique per step", (await runPreStep(decision)).messages[1].id !== reminder.id);
+	check("auto reminder uses the fallback language", reminder.source.sections[0].text.includes("English"));
+	document[THINKING_NAMESPACE] = { language: "ru" };
+	const ruDecision = await runPreStep(decision);
+	check("step reminder follows a live language switch", ruDecision.messages[1].source.sections[0].text.includes("Русский"));
+	document[THINKING_NAMESPACE] = { language: "bogus" };
+	const bogusDecision = await runPreStep(decision);
+	check("unknown language leaves the decision untouched", bogusDecision === decision);
+	delete document[THINKING_NAMESPACE];
+	const rejected = { kind: "reject", messages: [userMessage] };
+	const rejection = await preStep({ signal: { aborted: false } }, async () => rejected);
+	check("rejected decision is returned unchanged", rejection === rejected);
+	const abortedDecision = enterDecision([userMessage]);
+	const aborted = await preStep({ signal: { aborted: true } }, async () => abortedDecision);
+	check("aborted step is returned unchanged", aborted === abortedDecision);
+}
 
 // --- 3. read-handle shapes --------------------------------------------------
 // The host reads the preference through whichever handle the harness hands
@@ -368,14 +426,17 @@ const failingSettings = {
 	}
 };
 const warnings = [];
-const failingCtx = {
-	get(name) {
-		if (name === "settings") return failingSettings;
-		if (name === "systemPrompt") return systemPrompt;
-		if (name === "logger") return { warn: (...args) => warnings.push(args) };
-		return void 0;
-	},
-	effect(fn) {
+	const failingCtx = {
+		get(name) {
+			if (name === "settings") return failingSettings;
+			if (name === "systemPrompt") return systemPrompt;
+			if (name === "logger") return { warn: (...args) => warnings.push(args) };
+			return void 0;
+		},
+		on() {
+			return () => {};
+		},
+		effect(fn) {
 		const disposer = fn();
 		return () => {
 			if (typeof disposer === "function") disposer();
@@ -444,7 +505,9 @@ const chevronStub = (props) => ({ type: "chevron", props });
 const requireStub = (specifier) => {
 	if (specifier === "react") return { createElement: (type, props, ...children) => ({ type, props, children }), useState: (initial) => [initial, () => {}] };
 	if (specifier === "react/jsx-runtime") throw new Error("client bundle required react/jsx-runtime; it must build elements through the platform React or a plain description");
-	if (specifier === "@deepseek-ai/dsh-client-ui-primitives/client") return { Menu: menuStub, IconChevronDownOutlineRegular: chevronStub };
+	if (specifier === "@deepseek-ai/dsh-client-ui-primitives/client" || specifier === "@deepseek-ai/dsh-client-ui-primitives") {
+		return { Menu: menuStub, IconChevronDownOutlineRegular: chevronStub };
+	}
 	throw new Error(`client bundle required an unavailable module: ${specifier}`);
 };
 const registrationsSeen = [];
@@ -462,9 +525,9 @@ const clientExports = registrationsSeen.length === 0 ? undefined : registrations
 delete globalThis.window;
 check("client bundle registers itself with the module loader", clientExports !== undefined && registrationsSeen[0].id === "dsh-thinking-language");
 {
-	// DSH 0.2.2-rc.2+ / 0.3.x: styles are handed to the shell as module metadata
-	// (`meta().stylesheets`), so the renderer installs and removes them with the
-	// module lifecycle instead of the factory mutating the DOM.
+	// Newer shells install styles from module metadata (`meta().stylesheets`);
+	// DSH 0.2.2 and earlier ignore that field and rely on the guarded inline
+	// fallback exercised below.
 	const meta = registrationsSeen[0]?.meta;
 	const stylesheets = typeof meta === "function" ? meta().stylesheets : undefined;
 	const pageStyles = stylesheets?.["lib/client.css"];
@@ -473,14 +536,17 @@ check("client bundle registers itself with the module loader", clientExports !==
 		"client bundle declares its stylesheet through module metadata",
 		typeof stylesheetText === "string" && stylesheetText.includes(".dshtl_selector") && stylesheetText.includes("var(--dsw-alias-label-primary)")
 	);
-	check(
-		"client factory no longer mutates the document",
-		!clientSource.includes("document.createElement") && !clientSource.includes("appendChild") && !clientSource.includes("document.head")
-	);
 }
 check("client bundle exports apply and inject", typeof clientExports?.apply === "function" && Array.isArray(clientExports?.inject));
 check("client bundle hard-requires only slots", JSON.stringify(clientExports?.inject) === JSON.stringify(["slots"]), JSON.stringify(clientExports?.inject));
 check("client bundle survives a missing optional module", clientExports !== undefined);
+check(
+	"client bundle falls back to the pre-0.3 primitives entry point",
+	registrationsSeen[0].factory((specifier) => {
+		if (specifier === "@deepseek-ai/dsh-client-ui-primitives/client") throw new Error("client subpath unavailable");
+		return requireStub(specifier);
+	}) !== undefined
+);
 
 if (clientExports !== undefined) {
 	// readCatalog must accept the namespace view both describe() shapes and the
@@ -702,6 +768,53 @@ if (clientExports !== undefined) {
 	);
 	check("client page selector writes the chosen language back", picked === "de", String(picked));
 
+	// DSH 0.2.2 shells ignore module metadata, so the page must still install
+	// its stylesheet through the legacy `data-plugin-css` tag. Newer shells
+	// have already installed the style through DocumentStyles, and the page
+	// must leave it alone.
+	const appendedStyles = [];
+	let shellStylePresent = true;
+	const shellStyle = { tagName: "STYLE" };
+	globalThis.document = {
+		createElement(tag) {
+			return { tagName: tag.toUpperCase(), dataset: {}, textContent: "" };
+		},
+		querySelector(selector) {
+			if (selector === 'style[data-plugin="dsh-thinking-language"][data-path="lib/client.css"]') return shellStylePresent ? shellStyle : null;
+			if (selector === 'style[data-plugin-css="dsh-thinking-language/page.css"]') return appendedStyles[0] ?? null;
+			return null;
+		},
+		head: {
+			appendChild(style) {
+				appendedStyles.push(style);
+			}
+		}
+	};
+	try {
+		const renderPage = () =>
+			row.component({
+				t: (key) => key,
+				setLanguage: () => {},
+				useStore: (select) => select({ language: "ja", catalog: [{ id: "auto" }, { id: "ja", label: "日本語" }] })
+			});
+		renderPage();
+		check("client leaves shell-managed module styles alone", appendedStyles.length === 0);
+		shellStylePresent = false;
+		renderPage();
+		check(
+			"client falls back to a legacy inline style when module metadata is absent",
+			appendedStyles.length === 1 &&
+				appendedStyles[0].dataset.plugin === "dsh-thinking-language" &&
+				appendedStyles[0].dataset.pluginCss === "dsh-thinking-language/page.css" &&
+				appendedStyles[0].textContent.includes(".dshtl_selector"),
+			JSON.stringify({ count: appendedStyles.length, dataset: appendedStyles[0]?.dataset })
+		);
+		renderPage();
+		check("client never duplicates the legacy fallback style", appendedStyles.length === 1);
+	} finally {
+		delete globalThis.document;
+	}
+
 	// (3) dsh 0.1.x: the same form face, published as `settingsScope`.
 	slotRegistrations.length = 0;
 	const legacyBefore = registrationsSeen.length;
@@ -777,41 +890,41 @@ check(
 );
 check("the decorator is restored for the rest of the run", typeof schemaPrototype.volatile === "function");
 
-// --- 7. user-visible copy is frozen ----------------------------------------
+// --- 7. user-visible copy is pinned ----------------------------------------
 // Everything the user reads on the settings row, in every shipped dictionary.
-// These literals changed once by accident during a refactor; this check exists
-// so a compatibility change can never alter the UI again.
+// Update this list whenever the hint copy changes, so a missed translation or
+// an accidental edit is caught.
 const FROZEN_COPY = [
 	'"title": "思考语言"',
-	'"hint": "选择模型思考过程使用的语言，新会话生效。"',
+	'"hint": "选择模型思考过程使用的语言，下一次模型调用即生效。"',
 	'"lang.auto": "跟随系统"',
 	'"title": "Thinking language"',
-	'"hint": "Language used for the model\'s reasoning/thinking process. Applies to new sessions."',
+	'"hint": "Language used for the model\'s reasoning/thinking process. Applies to the next model call, no new session needed."',
 	'"lang.auto": "Follow the system (auto)"',
 	'"title": "Язык размышлений"',
-	'"hint": "Язык для процесса рассуждений модели. Применяется к новым сессиям."',
+	'"hint": "Язык для процесса рассуждений модели. Применяется к следующему вызову модели, новая сессия не нужна."',
 	'"lang.auto": "Следовать за системой (авто)"',
 	'"title": "Langue de réflexion"',
-	'"hint": "Langue utilisée pour le raisonnement du modèle. S\'applique aux nouvelles sessions."',
+	'"hint": "Langue utilisée pour le raisonnement du modèle. S\'applique au prochain appel du modèle, sans nouvelle session."',
 	'"lang.auto": "Suivre le système (auto)"',
 	'"title": "Denksprache"',
-	'"hint": "Sprache für den Denkprozess des Modells. Gilt für neue Sitzungen."',
+	'"hint": "Sprache für den Denkprozess des Modells. Gilt ab dem nächsten Modellaufruf, ohne neue Sitzung."',
 	'"lang.auto": "Dem System folgen (auto)"',
 	'"title": "Idioma de razonamiento"',
-	'"hint": "Idioma para el proceso de razonamiento del modelo. Se aplica a sesiones nuevas."',
+	'"hint": "Idioma para el proceso de razonamiento del modelo. Se aplica a la siguiente llamada al modelo, sin sesión nueva."',
 	'"lang.auto": "Seguir al sistema (auto)"',
 	'"title": "思考言語"',
-	'"hint": "モデルの思考プロセスで使う言語。新しいセッションに適用されます。"',
+	'"hint": "モデルの思考プロセスで使う言語。次のモデル呼び出しから適用され、新しいセッションは不要です。"',
 	'"lang.auto": "システムに従う（自動）"',
 	'"title": "لغة التفكير"',
-	'"hint": "اللغة المستخدمة في عملية تفكير النموذج. تُطبَّق على الجلسات الجديدة."',
+	'"hint": "اللغة المستخدمة في عملية تفكير النموذج. تُطبَّق على استدعاء النموذج التالي، دون حاجة إلى جلسة جديدة."',
 	'"lang.auto": "اتّباع النظام (تلقائي)"',
 	'"title": "Idioma do raciocínio"',
-	'"hint": "Idioma usado no processo de raciocínio do modelo. Aplica-se a novas sessões."',
+	'"hint": "Idioma usado no processo de raciocínio do modelo. Aplica-se à próxima chamada ao modelo, sem precisar de nova sessão."',
 	'"lang.auto": "Seguir o sistema (automático)"'
 ];
 const missingCopy = FROZEN_COPY.filter((literal) => !clientSource.includes(literal));
-check("settings page copy is byte-for-byte unchanged", missingCopy.length === 0, missingCopy.join(" | "));
+check("settings page copy matches every shipped dictionary", missingCopy.length === 0, missingCopy.join(" | "));
 const frozenClasses = ["dshtl_page", "dshtl_row", "dshtl_rowText", "dshtl_title", "dshtl_desc", "dshtl_selector", "dshtl_chevron"];
 const missingClasses = frozenClasses.filter((name) => !clientSource.includes(`"${name}"`) && !clientSource.includes(`.${name}`));
 check("settings page CSS class names are unchanged", missingClasses.length === 0, missingClasses.join(" | "));
@@ -819,11 +932,9 @@ check("settings page CSS class names are unchanged", missingClasses.length === 0
 // The page borrows the shell's own dropdown: exactly one Harness client
 // package is required — the primitives module exporting `Menu` and the
 // chevron icon — which is what the built-in Language row requires too.
-const primitiveRequires = [...clientSource.matchAll(/require\("@deepseek-ai\/dsh-client-[^"]*"\)/g)].map((match) => match[0]);
 check(
-	"client bundle borrows the shell dropdown primitives (client subpath)",
-	primitiveRequires.length === 1 && primitiveRequires[0] === 'require("@deepseek-ai/dsh-client-ui-primitives/client")',
-	primitiveRequires.join(",")
+	"client bundle borrows the shell dropdown primitives with a legacy fallback",
+	/optionalRequire\(\s*"@deepseek-ai\/dsh-client-ui-primitives\/client",\s*"@deepseek-ai\/dsh-client-ui-primitives"\s*\)/.test(clientSource)
 );
 check(
 	"client page uses the shell menu and chevron",
@@ -855,14 +966,16 @@ check(
 	Array.isArray(manifest.dsh.client.inject) && manifest.dsh.client.inject.includes("@deepseek-ai/dsh-client-ui-primitives")
 );
 
-// --- 8b. DSH 0.4.0 host contract ------------------------------------------
+// --- 8b. DSH host contract -------------------------------------------------
 // `engines.dsh` is the ONE field the boot compatibility gate reads: when it is
 // present the peer requirements are ignored, and a range that excludes the
 // running build makes the whole profile bundle be skipped.
-check("package declares the DSH engine range", manifest.engines?.dsh === "^0.4.0-rc.1", String(manifest.engines?.dsh));
+const dshRange = ">=0.2.2-rc.2 <0.5.0-0";
+check("package declares the DSH engine range", manifest.engines?.dsh === dshRange, String(manifest.engines?.dsh));
 check(
-	"package compatibility metadata matches the engine range",
-	manifest.dsh?.compatibility?.dsh === manifest.engines?.dsh && manifest.dsh?.compatibility?.dshReleases?.["0.4.0-rc.1"] === "compatible",
+	"package compatibility metadata matches the engine range and tested releases",
+	manifest.dsh?.compatibility?.dsh === manifest.engines?.dsh &&
+		["0.2.2-rc.2", "0.3.0-rc.4", "0.4.0-rc.1", "0.4.0-rc.2"].every((release) => manifest.dsh?.compatibility?.dshReleases?.[release] === "compatible"),
 	JSON.stringify(manifest.dsh?.compatibility)
 );
 check("package no longer peers on the removed primitives package", manifest.peerDependencies["@deepseek-ai/dsh-client-ui-primitives"] === undefined && manifest.peerDependenciesMeta === undefined);
